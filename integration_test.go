@@ -241,6 +241,94 @@ func TestMissingUserConfig(t *testing.T) {
 		t.Fatal("status should expose px1_user_config_error")
 	}
 	t.Logf("missing config: %s", status.Error)
+
+	dryRun := decode[struct {
+		Ready     bool   `json:"ready"`
+		Warning   string `json:"warning"`
+		Preflight struct {
+			Assigned *bool  `json:"px1_hotkey_assigned"`
+			Error    string `json:"px1_user_config_error"`
+		} `json:"preflight"`
+	}](t, call(t, ctx, session, "px1_apply_profile", map[string]any{"profile": 0, "confirm": false}))
+	if dryRun.Ready {
+		t.Fatal("unreadable user.config must not be reported as ready")
+	}
+	if dryRun.Preflight.Error == "" {
+		t.Fatal("apply preflight should expose px1_user_config_error")
+	}
+	if dryRun.Preflight.Assigned == nil || *dryRun.Preflight.Assigned {
+		t.Fatalf("px1_hotkey_assigned = %v, want false", ptrBool(dryRun.Preflight.Assigned))
+	}
+	if !strings.Contains(dryRun.Warning, "cannot verify") {
+		t.Fatalf("warning = %q, want cannot verify", dryRun.Warning)
+	}
+
+	confirmed := call(t, ctx, session, "px1_apply_profile", map[string]any{"profile": 0, "confirm": true})
+	if !confirmed.IsError {
+		t.Fatalf("confirm with unreadable user.config should fail, got %s", textOf(confirmed))
+	}
+	if !strings.Contains(textOf(confirmed), "cannot verify") {
+		t.Fatalf("confirm error = %q, want cannot verify", textOf(confirmed))
+	}
+}
+
+func TestAutoDiscoveryMiss(t *testing.T) {
+	exe, err := filepath.Abs("./px1-mcp.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(t.TempDir(), "px1-mcp.config.json")
+	config := `{"precisionX1":{"userConfigPath":"","profileHotkeys":{"0":"ctrl+alt+0"}}}`
+	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "px1-mcp-test", Version: "1.0.0"}, nil)
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(),
+		"PX1_MCP_CONFIG="+configPath,
+		"LOCALAPPDATA="+t.TempDir(),
+	)
+	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer session.Close()
+
+	profiles := decode[struct {
+		Found   bool     `json:"found"`
+		Ready   []string `json:"ready_profiles"`
+		Missing []string `json:"missing_hotkeys"`
+		Error   string   `json:"px1_user_config_error"`
+	}](t, call(t, ctx, session, "px1_profiles", nil))
+	if profiles.Found {
+		t.Fatal("empty LOCALAPPDATA should not find user.config")
+	}
+	if len(profiles.Ready) != 0 || len(profiles.Missing) != 0 {
+		t.Fatalf("readiness should be empty, got ready=%v missing=%v", profiles.Ready, profiles.Missing)
+	}
+	if profiles.Error != "" {
+		t.Fatalf("auto-discovery miss should not set px1_user_config_error, got %q", profiles.Error)
+	}
+
+	dryRun := decode[struct {
+		Ready     bool `json:"ready"`
+		Preflight struct {
+			Assigned *bool  `json:"px1_hotkey_assigned"`
+			Error    string `json:"px1_user_config_error"`
+		} `json:"preflight"`
+	}](t, call(t, ctx, session, "px1_apply_profile", map[string]any{"profile": 0, "confirm": false}))
+	if !dryRun.Ready {
+		t.Fatal("auto-discovery miss should leave ready=true (unverifiable, parity with 0.2)")
+	}
+	if dryRun.Preflight.Assigned != nil {
+		t.Fatalf("px1_hotkey_assigned = %v, want null", ptrBool(dryRun.Preflight.Assigned))
+	}
+	if dryRun.Preflight.Error != "" {
+		t.Fatalf("preflight error = %q, want empty", dryRun.Preflight.Error)
+	}
 }
 
 func TestSendInputReachesHotkey(t *testing.T) {

@@ -205,20 +205,21 @@ gpu_status
 
 ## Seguridad
 
-- `confirm=true` exige hotkey asignado; si falta, falla **antes** de inyectar.
+- `confirm=true` exige hotkey asignado cuando `user.config` es legible; si falta, falla **antes** de inyectar.
 - La única escritura son pulsaciones de teclado; no se toca `user.config`, registro ni BIOS.
 - `SendInput` devuelve cuántos eventos insertó; si UIPI lo bloquea, el tool falla con el conteo.
 - Si el perfil solo cambia la curva, el resultado honesto es "no observado", no un falso éxito.
-- Si no se encuentra `user.config`, el preflight no puede verificar la asignación: `hotkeys_ready` es
-  `null`, `ready` es `true` y `confirm=true` deja pasar. Úsalo solo si sabes que el hotkey existe en
-  PX1; `px1_user_config_error` explica el motivo.
+- Si la autodetección no encuentra `user.config`, el preflight no puede verificar: `px1_hotkey_assigned`
+  es `null`, `ready` es `true` y `confirm=true` deja pasar. Úsalo solo si sabes que el hotkey existe.
+- Si `precisionX1.userConfigPath` apunta a un archivo ilegible, `px1_user_config_error` explica el
+  motivo, `ready` es `false` y `confirm=true` falla con `cannot verify ...`.
 
 ## Documentación
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): componentes, APIs nativas, integridad, decisiones.
 - [`docs/TOOLS.md`](docs/TOOLS.md): contratos JSON completos de las seis tools.
 - [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md): fallos y diagnóstico.
-- [`CHANGELOG.md`](CHANGELOG.md): 0.1 → 0.2 (Node) → 1.0 (Go).
+- [`CHANGELOG.md`](CHANGELOG.md): 0.1 → 1.0.2.
 
 ## Desarrollo
 

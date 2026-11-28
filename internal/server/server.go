@@ -20,7 +20,7 @@ import (
 // Version is the MCP implementation version. Override at build time with:
 //
 //	-ldflags "-X github.com/alexandervi1/MCPrtx3080X1/internal/server.Version=vX.Y.Z"
-var Version = "1.0.1"
+var Version = "1.0.2"
 
 // New builds the MCP server with the six px1 tools.
 func New(cfg config.Config, configPath string) *mcp.Server {
@@ -91,11 +91,12 @@ type applyInput struct {
 }
 
 type applyPreflight struct {
-	PX1Running        bool  `json:"px1_running"`
-	PX1Elevated       *bool `json:"px1_elevated"`
-	ServerElevated    bool  `json:"server_elevated"`
-	PX1HotkeyAssigned *bool `json:"px1_hotkey_assigned"`
-	SavedProfiles     int   `json:"saved_profiles"`
+	PX1Running         bool   `json:"px1_running"`
+	PX1Elevated        *bool  `json:"px1_elevated"`
+	ServerElevated     bool   `json:"server_elevated"`
+	PX1HotkeyAssigned  *bool  `json:"px1_hotkey_assigned"`
+	SavedProfiles      int    `json:"saved_profiles"`
+	PX1UserConfigError string `json:"px1_user_config_error,omitempty"`
 }
 
 type dryRunResult struct {
@@ -172,6 +173,12 @@ func applyProfile(ctx context.Context, cfg config.Config, configPath string, inp
 	confirm := input.Confirm != nil && *input.Confirm
 
 	if confirm && assigned != nil && !*assigned {
+		if status.PX1UserConfigError != "" {
+			return failure(fmt.Errorf(
+				"cannot verify Precision X1 profile %d: %s",
+				input.Profile, status.PX1UserConfigError,
+			))
+		}
 		return failure(fmt.Errorf(
 			"Precision X1 has no hotkey assigned to profile %d. "+
 				"Open Precision X1 > Settings > Hotkeys and bind %s to it, then retry.",
@@ -180,22 +187,30 @@ func applyProfile(ctx context.Context, cfg config.Config, configPath string, inp
 	}
 
 	preflight := applyPreflight{
-		PX1Running:        status.Running,
-		PX1Elevated:       status.PX1Elevated,
-		ServerElevated:    status.ServerElevated,
-		PX1HotkeyAssigned: assigned,
-		SavedProfiles:     len(status.PX1Profiles),
+		PX1Running:         status.Running,
+		PX1Elevated:        status.PX1Elevated,
+		ServerElevated:     status.ServerElevated,
+		PX1HotkeyAssigned:  assigned,
+		SavedProfiles:      len(status.PX1Profiles),
+		PX1UserConfigError: status.PX1UserConfigError,
 	}
 
 	if !confirm {
 		ready := assigned == nil || *assigned
 		warning := "No keys were sent. Re-run with confirm=true after verifying the hotkey in Precision X1."
 		if !ready {
-			warning = fmt.Sprintf(
-				"Precision X1 has no hotkey assigned to profile %d. "+
-					"Bind %s in Precision X1 > Settings > Hotkeys before using confirm=true.",
-				input.Profile, hotkeyText,
-			)
+			if status.PX1UserConfigError != "" {
+				warning = fmt.Sprintf(
+					"cannot verify Precision X1 profile %d: %s",
+					input.Profile, status.PX1UserConfigError,
+				)
+			} else {
+				warning = fmt.Sprintf(
+					"Precision X1 has no hotkey assigned to profile %d. "+
+						"Bind %s in Precision X1 > Settings > Hotkeys before using confirm=true.",
+					input.Profile, hotkeyText,
+				)
+			}
 		}
 		return textResult(dryRunResult{
 			Applied:   false,

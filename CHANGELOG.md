@@ -3,6 +3,25 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 Versionado semántico.
 
+## [1.0.2] - 2026-11-28
+
+### Corregido
+
+- `px1_apply_profile` expone `preflight.px1_user_config_error`; con un `user.config` ilegible,
+  `confirm=true` falla con `cannot verify ...` en vez de "no hotkey assigned".
+- README/TOOLS distinguen autodetección sin archivo (sin error, `ready:true`) de una ruta forzada
+  ilegible (error, `ready:false`).
+- El ejemplo de `px1_status` en TOOLS ya no mezcla un error con `hotkeys_ready:false` ni lista slots
+  que no están en `profile_hotkeys`.
+- Documentados `window_title`/`window_handle` y el comportamiento sin ventana.
+- ARCHITECTURE ya no dice que el proceso se compara con el literal `PrecisionX_x64.exe`.
+- `max_limit_w` pasa por `numericOrNil`, igual que los otros límites.
+
+### Añadido
+
+- Tests para los dos casos de `user.config` ausente: autodetección y ruta forzada ilegible.
+- Cobertura del preflight de `px1_apply_profile` con error de configuración.
+
 ## [1.0.1] - 2026-11-28
 
 ### Corregido

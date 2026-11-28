@@ -136,7 +136,7 @@ func ReadStatus(ctx context.Context) (Status, error) {
 				DrawW:             row["power.draw"],
 				LimitW:            numericOrNil(row["power.limit"]),
 				DefaultLimitW:     numericOrNil(row["power.default_limit"]),
-				MaxLimitW:         row["power.max_limit"],
+				MaxLimitW:         numericOrNil(row["power.max_limit"]),
 				LimitPctOfDefault: limitPct,
 			},
 			Clocks: Clocks{

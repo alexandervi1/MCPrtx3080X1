@@ -35,8 +35,8 @@ Entrada: `{}`.
 }
 ```
 
-`limit_w` y `default_limit_w` son números o `null`. `limit_pct_of_default` se calcula solo cuando
-ambos son numéricos.
+`limit_w`, `default_limit_w` y `max_limit_w` son números o `null`. `limit_pct_of_default` se calcula
+solo cuando `limit_w` y `default_limit_w` son numéricos.
 
 ## `gpu_throttle`
 
@@ -82,7 +82,6 @@ Entrada: `{}`.
   "px1_hotkeys": { "0": false },
   "px1_hotkey_details": { "0": "" },
   "px1_user_config": "C:\\Users\\<usuario>\\AppData\\Local\\EVGA_Co.,_Ltd\\...\\user.config",
-  "px1_user_config_error": "open ...: El sistema no puede encontrar la ruta especificada.",
   "px1_profiles": [
     {
       "index": 0,
@@ -97,17 +96,20 @@ Entrada: `{}`.
   ],
   "hotkeys_ready": false,
   "ready_profiles": [],
-  "missing_hotkeys": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+  "missing_hotkeys": ["0"],
   "note": "Precision X1 has no public API; ..."
 }
 ```
 
 - `px1_elevated` compara el nivel de integridad del token de PX1 con el del servidor. Puede ser
   `true` aunque `px1_path` sea legible (`PROCESS_QUERY_LIMITED_INFORMATION`).
-- `px1_user_config_error` solo aparece si el archivo existe pero no se puede leer/parsear, o si la
-  ruta forzada no existe.
+- `window_title` / `window_handle`: `null` si PX1 no corre; `""` / `0` si corre sin una ventana
+  principal visible.
+- `px1_user_config_error` aparece si una ruta resuelta (autodetectada o forzada) no se puede
+  leer/parsear. Si la autodetección no encuentra ningún archivo, el campo no aparece.
 - Sin `user.config`: `hotkeys_ready` es `null` y `ready_profiles`/`missing_hotkeys` son `[]`
-  (readiness desconocida, no "faltan todos").
+  (readiness desconocida, no "faltan todos"). Con un archivo ilegible, `hotkeys_ready` también es
+  `null` y las listas quedan vacías, pero `px1_user_config_error` explica el motivo.
 - `index: -1` es la entrada de ajustes por defecto de PX1, no un slot guardado.
 
 ## `px1_profiles`
@@ -128,7 +130,9 @@ Entrada: `{}`.
 ```
 
 Sin `user.config`: `found: false`, `user_config: null`, `profiles: []`,
-`ready_profiles: []`, `missing_hotkeys: []` y `px1_user_config_error` con el motivo.
+`ready_profiles: []`, `missing_hotkeys: []`. Si la autodetección no encontró nada, no hay
+`px1_user_config_error`; si `userConfigPath` apunta a un archivo ilegible, el campo aparece con el
+motivo.
 
 ## `px1_hotkeys`
 
@@ -176,6 +180,9 @@ Entrada:
 }
 ```
 
+`preflight.px1_user_config_error` solo aparece si una ruta resuelta no se pudo leer/parsear. En ese
+caso `px1_hotkey_assigned` es `false` y `ready` es `false`.
+
 ### Confirmado
 
 1. Rechaza si PX1 no corre, el slot no está en `profileHotkeys` o el slot no tiene hotkey asignado.
@@ -208,11 +215,17 @@ la curva V/F.
 | `profile must be between 0 and 9` | Entrada inválida. |
 | `profile N has no hotkey configured in ...` | Falta el slot en `profileHotkeys`. |
 | `Precision X1 is not running; ...` | PX1 cerrado. |
-| `Precision X1 has no hotkey assigned to profile N...` | Preflight con `confirm=true`. |
+| `Precision X1 has no hotkey assigned to profile N...` | Preflight con `confirm=true` y config legible. |
+| `cannot verify Precision X1 profile N: ...` | `user.config` resuelto pero ilegible/parse error. |
 | `SendInput inserted X of N events...` | UIPI/hook bloqueó la inyección. |
 
-### `user.config` ausente
+### `user.config` no disponible
 
-Si no se encuentra el archivo, no se puede verificar la asignación. El dry-run devuelve
-`ready: true` (paridad con 0.2) y `confirm=true` deja pasar. Úsalo solo si sabes que el hotkey existe
-en PX1; `px1_user_config_error` explica por qué no se pudo leer.
+Hay dos casos distintos:
+
+- **La autodetección no encontró archivo**: `px1_user_config_error` está ausente,
+  `px1_hotkey_assigned` es `null`, `ready` es `true` y `confirm=true` deja pasar (no se puede
+  verificar). Úsalo solo si sabes que el hotkey existe en PX1.
+- **`userConfigPath` apunta a un archivo ilegible**: `px1_user_config_error` está presente,
+  `px1_hotkey_assigned` es `false`, `ready` es `false` y `confirm=true` falla con
+  `cannot verify ...`.

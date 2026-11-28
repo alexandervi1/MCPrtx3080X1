@@ -94,7 +94,8 @@ números se convierten con `strconv.ParseFloat`, independiente de la configuraci
 
 ## 6. Proceso, versión e integridad (Win32 nativo)
 
-- **Proceso**: `CreateToolhelp32Snapshot` + `Process32First/Next`, comparando `PrecisionX_x64.exe`.
+- **Proceso**: `CreateToolhelp32Snapshot` + `Process32First/Next`, comparando el nombre de imagen
+  configurado (`filepath.Base(precisionX1.exe)`; por defecto `PrecisionX_x64.exe`).
 - **Ruta**: `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageNameW`.
 - **Ventana**: `EnumWindows` + `GetWindowThreadProcessId`, prefiriendo una ventana visible con título.
 - **Versión**: `version.dll` (`GetFileVersionInfoSizeW`, `GetFileVersionInfoW`, `VerQueryValueW`).
