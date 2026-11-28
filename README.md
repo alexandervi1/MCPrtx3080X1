@@ -157,6 +157,8 @@ Hotkeys: uno o más modificadores (`ctrl`, `alt`, `shift`) y una tecla `0`–`9`
 | `px1_hotkeys` | `{}` | Readiness por slot. |
 | `px1_apply_profile` | `{profile: 0-9, confirm?: bool}` | Dry-run o envío + efecto observado. |
 
+Contratos completos, campos y ejemplos de salida: [`docs/TOOLS.md`](docs/TOOLS.md).
+
 ### `px1_apply_profile`
 
 Sin `confirm` no envía teclas:
@@ -207,10 +209,14 @@ gpu_status
 - La única escritura son pulsaciones de teclado; no se toca `user.config`, registro ni BIOS.
 - `SendInput` devuelve cuántos eventos insertó; si UIPI lo bloquea, el tool falla con el conteo.
 - Si el perfil solo cambia la curva, el resultado honesto es "no observado", no un falso éxito.
+- Si no se encuentra `user.config`, el preflight no puede verificar la asignación: `hotkeys_ready` es
+  `null`, `ready` es `true` y `confirm=true` deja pasar. Úsalo solo si sabes que el hotkey existe en
+  PX1; `px1_user_config_error` explica el motivo.
 
 ## Documentación
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): componentes, APIs nativas, integridad, decisiones.
+- [`docs/TOOLS.md`](docs/TOOLS.md): contratos JSON completos de las seis tools.
 - [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md): fallos y diagnóstico.
 - [`CHANGELOG.md`](CHANGELOG.md): 0.1 → 0.2 (Node) → 1.0 (Go).
 

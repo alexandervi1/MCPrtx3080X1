@@ -193,6 +193,24 @@ func ParseUserConfig(data []byte) (map[string]bool, map[string]string, []Profile
 	return hotkeys, details, profiles, nil
 }
 
+// SlotReadiness splits configured slots into assigned and missing. When
+// user.config was not found, both lists are empty because readiness is unknown.
+func SlotReadiness(settings Settings, slots []string) (ready, missing []string) {
+	ready = []string{}
+	missing = []string{}
+	if !settings.Found {
+		return ready, missing
+	}
+	for _, slot := range slots {
+		if settings.Hotkeys[slot] {
+			ready = append(ready, slot)
+		} else {
+			missing = append(missing, slot)
+		}
+	}
+	return ready, missing
+}
+
 func emptyHotkeys() map[string]bool {
 	hotkeys := make(map[string]bool, 10)
 	for i := 0; i <= 9; i++ {

@@ -12,17 +12,18 @@ import (
 // Status is the full payload of the px1_status tool.
 type Status struct {
 	ProcessInfo
-	InstallDir       string            `json:"install_dir"`
-	ConfigPath       string            `json:"config_path"`
-	ProfileHotkeys   map[string]string `json:"profile_hotkeys"`
-	PX1Hotkeys       map[string]bool   `json:"px1_hotkeys"`
-	PX1HotkeyDetails map[string]string `json:"px1_hotkey_details"`
-	PX1UserConfig    *string           `json:"px1_user_config"`
-	PX1Profiles      []Profile         `json:"px1_profiles"`
-	HotkeysReady     *bool             `json:"hotkeys_ready"`
-	ReadyProfiles    []string          `json:"ready_profiles"`
-	MissingHotkeys   []string          `json:"missing_hotkeys"`
-	Note             string            `json:"note"`
+	InstallDir         string            `json:"install_dir"`
+	ConfigPath         string            `json:"config_path"`
+	ProfileHotkeys     map[string]string `json:"profile_hotkeys"`
+	PX1Hotkeys         map[string]bool   `json:"px1_hotkeys"`
+	PX1HotkeyDetails   map[string]string `json:"px1_hotkey_details"`
+	PX1UserConfig      *string           `json:"px1_user_config"`
+	PX1UserConfigError string            `json:"px1_user_config_error,omitempty"`
+	PX1Profiles        []Profile         `json:"px1_profiles"`
+	HotkeysReady       *bool             `json:"hotkeys_ready"`
+	ReadyProfiles      []string          `json:"ready_profiles"`
+	MissingHotkeys     []string          `json:"missing_hotkeys"`
+	Note               string            `json:"note"`
 }
 
 const statusNote = "Precision X1 has no public API; this server does not write the V/F curve. " +
@@ -49,19 +50,14 @@ func GetStatus(cfg config.Config, configPath string) Status {
 	if settings.Path != "" {
 		status.PX1UserConfig = &settings.Path
 	}
+	status.PX1UserConfigError = settings.Error
 
-	slots := CodedSlots(cfg.PrecisionX1.ProfileHotkeys)
-	for _, slot := range slots {
-		if settings.Found && settings.Hotkeys[slot] {
-			status.ReadyProfiles = append(status.ReadyProfiles, slot)
-		}
-		if !settings.Found || !settings.Hotkeys[slot] {
-			status.MissingHotkeys = append(status.MissingHotkeys, slot)
-		}
-	}
+	ready, missing := SlotReadiness(settings, CodedSlots(cfg.PrecisionX1.ProfileHotkeys))
+	status.ReadyProfiles = ready
+	status.MissingHotkeys = missing
 	if settings.Found {
-		ready := len(status.MissingHotkeys) == 0
-		status.HotkeysReady = &ready
+		allReady := len(missing) == 0
+		status.HotkeysReady = &allReady
 	}
 
 	return status

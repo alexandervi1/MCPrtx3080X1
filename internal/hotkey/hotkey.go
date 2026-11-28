@@ -23,7 +23,6 @@ var modifierVK = map[string]uint16{
 type Combo struct {
 	Modifiers []uint16
 	VK        uint16
-	Original  string
 }
 
 // Parse accepts "<modifier>+...+<key>" where modifier is ctrl, control, alt or
@@ -64,7 +63,7 @@ func Parse(hotkey string) (Combo, error) {
 		return Combo{}, fmt.Errorf("unsupported hotkey key: %s (use 0-9 or F1-F12)", key)
 	}
 
-	return Combo{Modifiers: modifiers, VK: vk, Original: hotkey}, nil
+	return Combo{Modifiers: modifiers, VK: vk}, nil
 }
 
 func keyVK(key string) (uint16, bool) {

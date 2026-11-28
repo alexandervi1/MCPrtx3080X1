@@ -11,6 +11,7 @@ func TestNormalize(t *testing.T) {
 		{"210", 210.0},
 		{"P8", "P8"},
 		{"[N/A]", "[N/A]"},
+		{"0x0000000000000001", 1.0},
 		{"", nil},
 	}
 	for _, tt := range tests {
@@ -50,7 +51,7 @@ func TestParseCSVQuotedComma(t *testing.T) {
 }
 
 func TestIsActive(t *testing.T) {
-	for _, value := range []any{nil, "", "0", "Not Active", "false", "0x00000000"} {
+	for _, value := range []any{nil, "", "0", "Not Active", "false", "0x00000000", "[N/A]", "n/a"} {
 		if isActive(value) {
 			t.Fatalf("isActive(%#v) = true, want false", value)
 		}
@@ -59,6 +60,18 @@ func TestIsActive(t *testing.T) {
 		if !isActive(value) {
 			t.Fatalf("isActive(%#v) = false, want true", value)
 		}
+	}
+}
+
+func TestNumericOrNil(t *testing.T) {
+	if got := numericOrNil(267.2); got != 267.2 {
+		t.Fatalf("numericOrNil(267.2) = %#v", got)
+	}
+	if got := numericOrNil("[N/A]"); got != nil {
+		t.Fatalf("numericOrNil([N/A]) = %#v, want nil", got)
+	}
+	if got := numericOrNil(nil); got != nil {
+		t.Fatalf("numericOrNil(nil) = %#v, want nil", got)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -126,6 +127,15 @@ func TestLiveServer(t *testing.T) {
 	}
 	t.Logf("gpu: %s limit=%.1fW", gpu.GPU.Name, *gpu.GPU.Power.LimitW)
 
+	throttle := decode[struct {
+		ActiveBitmask any      `json:"active_bitmask"`
+		Active        []string `json:"active"`
+	}](t, call(t, ctx, session, "gpu_throttle", nil))
+	if _, ok := throttle.ActiveBitmask.(float64); !ok {
+		t.Fatalf("active_bitmask = %#v (%T), want a JSON number", throttle.ActiveBitmask, throttle.ActiveBitmask)
+	}
+	t.Logf("throttle: bitmask=%v active=%v", throttle.ActiveBitmask, throttle.Active)
+
 	profiles := decode[struct {
 		Found    bool              `json:"found"`
 		Profiles []json.RawMessage `json:"profiles"`
@@ -175,6 +185,62 @@ func TestLiveServer(t *testing.T) {
 		t.Fatalf("confirm without an assigned hotkey should be rejected, got %s", textOf(confirmed))
 	}
 	t.Logf("confirm guard: %s", textOf(confirmed))
+}
+
+func TestMissingUserConfig(t *testing.T) {
+	exe, err := filepath.Abs("./px1-mcp.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(t.TempDir(), "px1-mcp.config.json")
+	config := `{"precisionX1":{"userConfigPath":"C:\\definitely\\not\\present\\user.config","profileHotkeys":{"0":"ctrl+alt+0","1":"ctrl+alt+1"}}}`
+	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "px1-mcp-test", Version: "1.0.0"}, nil)
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), "PX1_MCP_CONFIG="+configPath)
+	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer session.Close()
+
+	profiles := decode[struct {
+		Found   bool     `json:"found"`
+		Ready   []string `json:"ready_profiles"`
+		Missing []string `json:"missing_hotkeys"`
+		Error   string   `json:"px1_user_config_error"`
+	}](t, call(t, ctx, session, "px1_profiles", nil))
+	if profiles.Found {
+		t.Fatal("missing user.config reported as found")
+	}
+	if len(profiles.Ready) != 0 || len(profiles.Missing) != 0 {
+		t.Fatalf("missing user.config should yield empty readiness, got ready=%v missing=%v",
+			profiles.Ready, profiles.Missing)
+	}
+	if profiles.Error == "" {
+		t.Fatal("missing user.config should be reported in px1_user_config_error")
+	}
+
+	status := decode[struct {
+		Missing      []string `json:"missing_hotkeys"`
+		HotkeysReady *bool    `json:"hotkeys_ready"`
+		Error        string   `json:"px1_user_config_error"`
+	}](t, call(t, ctx, session, "px1_status", nil))
+	if len(status.Missing) != 0 {
+		t.Fatalf("status missing_hotkeys = %v, want empty when user.config is absent", status.Missing)
+	}
+	if status.HotkeysReady != nil {
+		t.Fatalf("hotkeys_ready = %v, want null when user.config is absent", ptrBool(status.HotkeysReady))
+	}
+	if status.Error == "" {
+		t.Fatal("status should expose px1_user_config_error")
+	}
+	t.Logf("missing config: %s", status.Error)
 }
 
 func TestSendInputReachesHotkey(t *testing.T) {
@@ -243,6 +309,141 @@ func TestSendInputReachesHotkey(t *testing.T) {
 	case <-received:
 	case <-time.After(3 * time.Second):
 		t.Fatal("SendInput did not trigger the registered hotkey")
+	}
+}
+
+func TestSendInputReachesLowLevelHook(t *testing.T) {
+	const (
+		whKeyboardLL = 13
+		wmKeyDown    = 0x0100
+		wmKeyUp      = 0x0101
+		wmSysKeyDown = 0x0104
+		wmSysKeyUp   = 0x0105
+		wmQuit       = 0x0012
+	)
+
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	kernel32 := windows.NewLazySystemDLL("kernel32.dll")
+	setWindowsHookEx := user32.NewProc("SetWindowsHookExW")
+	callNextHookEx := user32.NewProc("CallNextHookEx")
+	unhookWindowsHookEx := user32.NewProc("UnhookWindowsHookEx")
+	getMessage := user32.NewProc("GetMessageW")
+	postThreadMessage := user32.NewProc("PostThreadMessageW")
+	getCurrentThreadID := kernel32.NewProc("GetCurrentThreadId")
+	getModuleHandle := kernel32.NewProc("GetModuleHandleW")
+
+	type keyboardEvent struct {
+		vk uint16
+		up bool
+	}
+	events := make(chan keyboardEvent, 16)
+	ready := make(chan error, 1)
+	threadIDCh := make(chan uint32, 1)
+	done := make(chan struct{})
+
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+
+		threadID, _, _ := getCurrentThreadID.Call()
+		threadIDCh <- uint32(threadID)
+		module, _, _ := getModuleHandle.Call(0)
+
+		var hook uintptr
+		callback := syscall.NewCallback(func(nCode, wParam, lParam uintptr) uintptr {
+			if int32(nCode) >= 0 {
+				type kbdllHookStruct struct {
+					VkCode    uint32
+					ScanCode  uint32
+					Flags     uint32
+					Time      uint32
+					ExtraInfo uintptr
+				}
+				info := (*kbdllHookStruct)(unsafe.Pointer(lParam))
+				vk := uint16(info.VkCode)
+				switch vk {
+				case 0xA2, 0xA3: // left/right control
+					vk = 0x11
+				case 0xA4, 0xA5: // left/right alt
+					vk = 0x12
+				case 0xA0, 0xA1: // left/right shift
+					vk = 0x10
+				}
+				switch uint32(wParam) {
+				case wmKeyDown, wmSysKeyDown:
+					events <- keyboardEvent{vk: vk}
+				case wmKeyUp, wmSysKeyUp:
+					events <- keyboardEvent{vk: vk, up: true}
+				}
+			}
+			result, _, _ := callNextHookEx.Call(hook, nCode, wParam, lParam)
+			return result
+		})
+
+		installed, _, callErr := setWindowsHookEx.Call(whKeyboardLL, callback, module, 0)
+		if installed == 0 {
+			ready <- fmt.Errorf("SetWindowsHookEx: %v", callErr)
+			return
+		}
+		hook = installed
+		ready <- nil
+
+		var message struct {
+			Hwnd    uintptr
+			Message uint32
+			_       uint32
+			WParam  uintptr
+			LParam  uintptr
+			Time    uint32
+			X       int32
+			Y       int32
+		}
+		for {
+			result, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0)
+			if int32(result) == -1 || message.Message == wmQuit {
+				break
+			}
+		}
+		unhookWindowsHookEx.Call(hook)
+		close(done)
+	}()
+
+	if err := <-ready; err != nil {
+		t.Skipf("low-level keyboard hook unavailable: %v", err)
+	}
+	threadID := <-threadIDCh
+
+	combo, err := hotkey.Parse("ctrl+alt+F12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hotkey.Send(combo); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+
+	want := []keyboardEvent{
+		{vk: 0x11}, {vk: 0x12}, {vk: 0x7B},
+		{vk: 0x7B, up: true}, {vk: 0x12, up: true}, {vk: 0x11, up: true},
+	}
+	got := make([]keyboardEvent, 0, len(want))
+	timeout := time.After(3 * time.Second)
+	for len(got) < len(want) {
+		select {
+		case event := <-events:
+			got = append(got, event)
+		case <-timeout:
+			postThreadMessage.Call(uintptr(threadID), wmQuit, 0, 0)
+			<-done
+			t.Fatalf("hook events = %v, want %v", got, want)
+		}
+	}
+	postThreadMessage.Call(uintptr(threadID), wmQuit, 0, 0)
+	<-done
+
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("hook events = %v, want %v", got, want)
+		}
 	}
 }
 

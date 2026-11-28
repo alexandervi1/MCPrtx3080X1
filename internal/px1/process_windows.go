@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -55,7 +56,7 @@ func GetProcessInfo(exePath string) ProcessInfo {
 		}
 	}
 
-	pid, path, elevated, found := findPX1()
+	pid, path, elevated, found := findPX1(processImageName(exePath))
 	if !found {
 		return info
 	}
@@ -71,7 +72,15 @@ func GetProcessInfo(exePath string) ProcessInfo {
 	return info
 }
 
-func findPX1() (pid uint32, path string, elevated bool, found bool) {
+func processImageName(exePath string) string {
+	name := filepath.Base(exePath)
+	if name == "" || name == "." {
+		return "PrecisionX_x64.exe"
+	}
+	return name
+}
+
+func findPX1(imageName string) (pid uint32, path string, elevated bool, found bool) {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return 0, "", false, false
@@ -83,7 +92,7 @@ func findPX1() (pid uint32, path string, elevated bool, found bool) {
 		return 0, "", false, false
 	}
 	for {
-		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), "PrecisionX_x64.exe") {
+		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), imageName) {
 			pid = entry.ProcessID
 			break
 		}

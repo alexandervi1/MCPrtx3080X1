@@ -1,6 +1,8 @@
 package px1
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -96,6 +98,44 @@ func TestParseUserConfig(t *testing.T) {
 func TestParseUserConfigMalformed(t *testing.T) {
 	if _, _, _, err := ParseUserConfig([]byte("<configuration><oops>")); err == nil {
 		t.Fatal("malformed XML should return an error")
+	}
+}
+
+func TestSlotReadiness(t *testing.T) {
+	slots := []string{"0", "1", "2"}
+	settings := Settings{
+		Found:   true,
+		Hotkeys: map[string]bool{"0": true, "1": false, "2": true},
+	}
+	ready, missing := SlotReadiness(settings, slots)
+	if len(ready) != 2 || ready[0] != "0" || ready[1] != "2" {
+		t.Fatalf("ready = %v, want [0 2]", ready)
+	}
+	if len(missing) != 1 || missing[0] != "1" {
+		t.Fatalf("missing = %v, want [1]", missing)
+	}
+
+	unknownReady, unknownMissing := SlotReadiness(Settings{Found: false}, slots)
+	if len(unknownReady) != 0 || len(unknownMissing) != 0 {
+		t.Fatalf("missing user.config should yield empty readiness, got ready=%v missing=%v",
+			unknownReady, unknownMissing)
+	}
+}
+
+func TestReadMalformedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "user.config")
+	if err := os.WriteFile(path, []byte("<configuration><oops>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings := Read(path)
+	if settings.Found {
+		t.Fatal("malformed file should not be reported as found")
+	}
+	if settings.Error == "" {
+		t.Fatal("malformed file should populate Settings.Error")
+	}
+	if len(settings.Profiles) != 0 {
+		t.Fatal("malformed file should have no profiles")
 	}
 }
 

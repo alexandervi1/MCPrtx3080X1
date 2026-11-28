@@ -3,6 +3,30 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 Versionado semántico.
 
+## [1.0.1] - 2026-11-28
+
+### Corregido
+
+- `gpu_throttle.active_bitmask` vuelve a ser numérico (`0x…0001` → `1`) en vez de string.
+- `power.limit_w` / `default_limit_w` devuelven `null` si no son numéricos, como en 0.2.
+- `[N/A]` ya no se reporta como motivo de throttling activo.
+- Sin `user.config`, `ready_profiles` y `missing_hotkeys` quedan vacíos y `hotkeys_ready` es `null`;
+  antes se listaban los 10 slots como faltantes.
+- `px1_user_config_error` expone por qué no se pudo leer `user.config`.
+- El proceso se busca por el nombre configurado en `precisionX1.exe`, no por un literal.
+- El checksum se publica con LF, compatible con `sha256sum -c` en Linux.
+
+### Añadido
+
+- `TestSendInputReachesLowLevelHook`: valida la secuencia completa (Ctrl, Alt, F12 ↓/↑) contra un hook
+  `WH_KEYBOARD_LL`, el mismo mecanismo que usa Precision X1.
+- `docs/TOOLS.md`: contratos JSON completos de las seis tools.
+- Tests de `[N/A]`, límites nulos, readiness sin `user.config` y archivo malformado.
+
+### Cambiado
+
+- Eliminado el campo muerto `hotkey.Combo.Original`.
+
 ## [1.0.0] - 2026-11-28
 
 ### Cambiado (reescritura completa)

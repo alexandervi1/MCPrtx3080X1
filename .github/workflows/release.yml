@@ -32,7 +32,7 @@ jobs:
             -o px1-mcp.exe .
           ./px1-mcp.exe -version
           $hash = (Get-FileHash -Algorithm SHA256 px1-mcp.exe).Hash.ToLower()
-          "$hash  px1-mcp.exe" | Out-File -Encoding ascii px1-mcp.exe.sha256
+          [IO.File]::WriteAllText("px1-mcp.exe.sha256", "$hash  px1-mcp.exe`n")
 
       - name: Publish release
         uses: softprops/action-gh-release@v2

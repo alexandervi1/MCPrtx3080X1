@@ -134,8 +134,8 @@ func ReadStatus(ctx context.Context) (Status, error) {
 			PState: row["pstate"],
 			Power: Power{
 				DrawW:             row["power.draw"],
-				LimitW:            row["power.limit"],
-				DefaultLimitW:     row["power.default_limit"],
+				LimitW:            numericOrNil(row["power.limit"]),
+				DefaultLimitW:     numericOrNil(row["power.default_limit"]),
 				MaxLimitW:         row["power.max_limit"],
 				LimitPctOfDefault: limitPct,
 			},
@@ -272,6 +272,11 @@ func normalize(value string) any {
 	if trimmed == "" {
 		return nil
 	}
+	if strings.HasPrefix(trimmed, "0x") || strings.HasPrefix(trimmed, "0X") {
+		if number, err := strconv.ParseUint(trimmed[2:], 16, 64); err == nil {
+			return float64(number)
+		}
+	}
 	if strings.EqualFold(trimmed, "n/a") || strings.EqualFold(trimmed, "[n/a]") {
 		return trimmed
 	}
@@ -280,6 +285,15 @@ func normalize(value string) any {
 		return trimmed
 	}
 	return number
+}
+
+// numericOrNil keeps a numeric value and turns anything else into null, which
+// matches the Node 0.2 contract for power limits.
+func numericOrNil(value any) any {
+	if number, ok := asFloat(value); ok {
+		return number
+	}
+	return nil
 }
 
 func asString(value any) string {
@@ -314,7 +328,8 @@ func isActive(value any) bool {
 		return false
 	}
 	text := strings.ToLower(strings.TrimSpace(fmt.Sprint(value)))
-	if text == "" || text == "0" || text == "not active" || text == "false" {
+	if text == "" || text == "0" || text == "not active" || text == "false" ||
+		text == "n/a" || text == "[n/a]" {
 		return false
 	}
 	if strings.HasPrefix(text, "0x") && strings.Trim(text[2:], "0") == "" {

@@ -20,7 +20,7 @@ import (
 // Version is the MCP implementation version. Override at build time with:
 //
 //	-ldflags "-X github.com/alexandervi1/MCPrtx3080X1/internal/server.Version=vX.Y.Z"
-var Version = "1.0.0"
+var Version = "1.0.1"
 
 // New builds the MCP server with the six px1 tools.
 func New(cfg config.Config, configPath string) *mcp.Server {
@@ -135,16 +135,18 @@ type profilesResult struct {
 	MCPHotkeys       map[string]string `json:"mcp_hotkeys"`
 	ReadyProfiles    []string          `json:"ready_profiles"`
 	MissingHotkeys   []string          `json:"missing_hotkeys"`
+	UserConfigError  string            `json:"px1_user_config_error,omitempty"`
 }
 
 type hotkeysResult struct {
-	ConfigPath     string            `json:"config_path"`
-	PX1UserConfig  any               `json:"px1_user_config"`
-	MCPHotkeys     map[string]string `json:"mcp_hotkeys"`
-	PX1Hotkeys     map[string]bool   `json:"px1_hotkeys"`
-	HotkeysReady   *bool             `json:"hotkeys_ready"`
-	ReadyProfiles  []string          `json:"ready_profiles"`
-	MissingHotkeys []string          `json:"missing_hotkeys"`
+	ConfigPath      string            `json:"config_path"`
+	PX1UserConfig   any               `json:"px1_user_config"`
+	MCPHotkeys      map[string]string `json:"mcp_hotkeys"`
+	PX1Hotkeys      map[string]bool   `json:"px1_hotkeys"`
+	HotkeysReady    *bool             `json:"hotkeys_ready"`
+	ReadyProfiles   []string          `json:"ready_profiles"`
+	MissingHotkeys  []string          `json:"missing_hotkeys"`
+	UserConfigError string            `json:"px1_user_config_error,omitempty"`
 }
 
 func applyProfile(ctx context.Context, cfg config.Config, configPath string, input applyInput) *mcp.CallToolResult {
@@ -267,31 +269,28 @@ func profilesPayload(cfg config.Config) profilesResult {
 		MCPHotkeys:       cfg.PrecisionX1.ProfileHotkeys,
 		ReadyProfiles:    []string{},
 		MissingHotkeys:   []string{},
+		UserConfigError:  settings.Error,
 	}
 	if settings.Path != "" {
 		result.UserConfig = settings.Path
 	}
-	for _, slot := range px1.CodedSlots(cfg.PrecisionX1.ProfileHotkeys) {
-		if settings.Found && settings.Hotkeys[slot] {
-			result.ReadyProfiles = append(result.ReadyProfiles, slot)
-		}
-		if !settings.Found || !settings.Hotkeys[slot] {
-			result.MissingHotkeys = append(result.MissingHotkeys, slot)
-		}
-	}
+	ready, missing := px1.SlotReadiness(settings, px1.CodedSlots(cfg.PrecisionX1.ProfileHotkeys))
+	result.ReadyProfiles = ready
+	result.MissingHotkeys = missing
 	return result
 }
 
 func hotkeysPayload(cfg config.Config, configPath string) hotkeysResult {
 	status := px1.GetStatus(cfg, configPath)
 	result := hotkeysResult{
-		ConfigPath:     configPath,
-		PX1UserConfig:  status.PX1UserConfig,
-		MCPHotkeys:     cfg.PrecisionX1.ProfileHotkeys,
-		PX1Hotkeys:     status.PX1Hotkeys,
-		HotkeysReady:   status.HotkeysReady,
-		ReadyProfiles:  status.ReadyProfiles,
-		MissingHotkeys: status.MissingHotkeys,
+		ConfigPath:      configPath,
+		PX1UserConfig:   status.PX1UserConfig,
+		MCPHotkeys:      cfg.PrecisionX1.ProfileHotkeys,
+		PX1Hotkeys:      status.PX1Hotkeys,
+		HotkeysReady:    status.HotkeysReady,
+		ReadyProfiles:   status.ReadyProfiles,
+		MissingHotkeys:  status.MissingHotkeys,
+		UserConfigError: status.PX1UserConfigError,
 	}
 	return result
 }
