@@ -21,6 +21,8 @@ Versionado semántico.
 - Suite unitaria (`go test ./...`) y de integración (`go test -tags integration -v .`).
 - `TestSendInputReachesHotkey`: registra `Ctrl+Alt+F12` y verifica la inyección real.
 - Métricas nativas de readiness por slot (`ready_profiles`, `missing_hotkeys`).
+- Workflow de release por tag `v*`: tests, `.exe`, SHA-256 y assets publicados.
+- `px1-mcp.exe -version` para verificar el binario.
 
 ### Eliminado
 

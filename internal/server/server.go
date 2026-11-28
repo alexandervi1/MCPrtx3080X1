@@ -17,11 +17,14 @@ import (
 	"github.com/alexandervi1/MCPrtx3080X1/internal/px1"
 )
 
-const version = "1.0.0"
+// Version is the MCP implementation version. Override at build time with:
+//
+//	-ldflags "-X github.com/alexandervi1/MCPrtx3080X1/internal/server.Version=vX.Y.Z"
+var Version = "1.0.0"
 
 // New builds the MCP server with the six px1 tools.
 func New(cfg config.Config, configPath string) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "px1-mcp", Version: version}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "px1-mcp", Version: Version}, nil)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "gpu_status",

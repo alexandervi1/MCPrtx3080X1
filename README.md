@@ -54,6 +54,19 @@ go build -trimpath -ldflags "-s -w" -o px1-mcp.exe .
 
 El binario resultante (~9 MB) no necesita Go, Node ni PowerShell en tiempo de ejecución.
 
+Cada tag `v*` dispara `.github/workflows/release.yml`, que ejecuta tests, compila el `.exe`, verifica
+`-version`, genera el SHA-256 y publica una release con `px1-mcp.exe`, `px1-mcp.exe.sha256` y
+`px1-mcp.config.json`.
+
+Instala una release sin compilar:
+
+```powershell
+gh release download v1.0.0 --pattern "px1-mcp.exe*"
+./px1-mcp.exe -version
+```
+
+Comprueba el hash con `Get-FileHash px1-mcp.exe -Algorithm SHA256`.
+
 Verifica sin agente:
 
 ```powershell
@@ -208,6 +221,7 @@ go vet ./...
 go test ./...
 go test -tags integration -v .
 go build -trimpath -ldflags "-s -w" -o px1-mcp.exe .
+./px1-mcp.exe -version
 ```
 
 Estructura:

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -15,6 +16,13 @@ import (
 )
 
 func main() {
+	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(server.Version)
+		return
+	}
+
 	configPath := config.DefaultPath()
 	cfg := config.Load(configPath)
 	fmt.Fprintf(os.Stderr, "px1-mcp: config %s\n", configPath)
