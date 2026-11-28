@@ -1,0 +1,9 @@
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.npm/
+.scratch/
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
