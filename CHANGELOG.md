@@ -3,6 +3,18 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 Versionado semántico.
 
+## [1.0.3] - 2026-11-28
+
+### Añadido
+
+- Soporte de teclas de teclado numérico: `numpad0`–`numpad9` y alias `num0`–`num9` (VK `0x60`–`0x69`).
+- El `px1-mcp.config.json` incluido mapea el slot 0 a `ctrl+alt+numpad0`, que es lo que PX1 captura
+  al pulsar el 0 del teclado numérico.
+
+### Añadido en tests
+
+- Parseo de `numpad0`, `numpad9`, `num5` y rechazo de `numpad10`.
+
 ## [1.0.2] - 2026-11-28
 
 ### Corregido

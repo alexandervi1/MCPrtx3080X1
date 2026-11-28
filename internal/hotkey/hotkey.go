@@ -60,7 +60,7 @@ func Parse(hotkey string) (Combo, error) {
 
 	vk, ok := keyVK(key)
 	if !ok {
-		return Combo{}, fmt.Errorf("unsupported hotkey key: %s (use 0-9 or F1-F12)", key)
+		return Combo{}, fmt.Errorf("unsupported hotkey key: %s (use 0-9, numpad0-9 or F1-F12)", key)
 	}
 
 	return Combo{Modifiers: modifiers, VK: vk}, nil
@@ -69,6 +69,18 @@ func Parse(hotkey string) (Combo, error) {
 func keyVK(key string) (uint16, bool) {
 	if len(key) == 1 && key[0] >= '0' && key[0] <= '9' {
 		return uint16(0x30) + uint16(key[0]-'0'), true
+	}
+	if len(key) >= 7 && strings.HasPrefix(key, "numpad") {
+		var n int
+		if _, err := fmt.Sscanf(key[6:], "%d", &n); err == nil && n >= 0 && n <= 9 && fmt.Sprintf("numpad%d", n) == key {
+			return uint16(0x60 + n), true
+		}
+	}
+	if len(key) >= 4 && strings.HasPrefix(key, "num") {
+		var n int
+		if _, err := fmt.Sscanf(key[3:], "%d", &n); err == nil && n >= 0 && n <= 9 && fmt.Sprintf("num%d", n) == key {
+			return uint16(0x60 + n), true
+		}
 	}
 	if len(key) >= 2 && key[0] == 'f' {
 		var n int

@@ -101,6 +101,9 @@ mano se queda esperando, lo cual es normal.
 1. Guarda el perfil seguro en un slot (power target ≈70 %, curva p. ej. 0.875 V @ 1860 MHz).
 2. Guarda un segundo perfil si lo necesitas (100 % solo con fuente adecuada).
 3. **Settings → Hotkeys**: asigna `Ctrl+Alt+0` al slot 0, `Ctrl+Alt+1` al slot 1, etc.
+   PX1 captura la tecla que pulses: si usas el teclado numérico, el valor será `numpad0`.
+   El `px1-mcp.config.json` incluido mapea el slot 0 a `ctrl+alt+numpad0`; cámbialo si PX1
+   capturó la fila superior (`0`).
 4. Pulsa OK. PX1 guarda los hotkeys en su `user.config`.
 5. Deja PX1 en la bandeja.
 
@@ -123,7 +126,7 @@ px1_profiles → ready_profiles: ["0"]
     "exe": "C:\\Program Files\\EVGA\\Precision X1\\PrecisionX_x64.exe",
     "userConfigPath": "",
     "profileHotkeys": {
-      "0": "ctrl+alt+0",
+      "0": "ctrl+alt+numpad0",
       "1": "ctrl+alt+1",
       "2": "ctrl+alt+2",
       "3": "ctrl+alt+3",
@@ -144,7 +147,8 @@ px1_profiles → ready_profiles: ["0"]
 | `userConfigPath` | Ruta explícita; vacío = autodetección en `%LOCALAPPDATA%`. |
 | `profileHotkeys` | Slot 0–9 → combinación enviada. |
 
-Hotkeys: uno o más modificadores (`ctrl`, `alt`, `shift`) y una tecla `0`–`9` o `F1`–`F12`.
+Hotkeys: uno o más modificadores (`ctrl`, `alt`, `shift`) y una tecla `0`–`9`, `numpad0`–`numpad9`
+(o `num0`–`num9`) o `F1`–`F12`.
 
 ## Herramientas
 

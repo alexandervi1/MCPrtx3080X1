@@ -20,7 +20,7 @@ import (
 // Version is the MCP implementation version. Override at build time with:
 //
 //	-ldflags "-X github.com/alexandervi1/MCPrtx3080X1/internal/server.Version=vX.Y.Z"
-var Version = "1.0.2"
+var Version = "1.0.3"
 
 // New builds the MCP server with the six px1 tools.
 func New(cfg config.Config, configPath string) *mcp.Server {

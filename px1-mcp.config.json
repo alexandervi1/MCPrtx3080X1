@@ -3,7 +3,7 @@
     "installDir": "C:\\Program Files\\EVGA\\Precision X1",
     "exe": "C:\\Program Files\\EVGA\\Precision X1\\PrecisionX_x64.exe",
     "profileHotkeys": {
-      "0": "ctrl+alt+0",
+      "0": "ctrl+alt+numpad0",
       "1": "ctrl+alt+1",
       "2": "ctrl+alt+2",
       "3": "ctrl+alt+3",

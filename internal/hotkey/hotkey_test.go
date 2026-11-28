@@ -14,6 +14,9 @@ func TestParse(t *testing.T) {
 		{"control alias", "control+shift+9", []uint16{VKControl, VKShift}, 0x39},
 		{"function key", "ctrl+alt+F12", []uint16{VKControl, VKMenu}, 0x7b},
 		{"f1", "shift+f1", []uint16{VKShift}, 0x70},
+		{"numpad0", "ctrl+alt+numpad0", []uint16{VKControl, VKMenu}, 0x60},
+		{"numpad9", "ctrl+alt+numpad9", []uint16{VKControl, VKMenu}, 0x69},
+		{"num5", "shift+num5", []uint16{VKShift}, 0x65},
 		{"duplicate modifier", "ctrl+control+alt+2", []uint16{VKControl, VKMenu}, 0x32},
 		{"spaces around parts", " ctrl + alt + 3 ", []uint16{VKControl, VKMenu}, 0x33},
 	}
@@ -48,6 +51,8 @@ func TestParseRejects(t *testing.T) {
 		"ctrl+alt+x",
 		"ctrl+alt+10",
 		"ctrl+alt+f13",
+		"ctrl+alt+numpad10",
+		"ctrl+alt+numpad",
 		"ctrl+alt+1+2",
 		"ctrl+alt+pageup",
 	} {
