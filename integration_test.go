@@ -1,0 +1,285 @@
+//go:build windows && integration
+
+package main_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+	"unsafe"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/sys/windows"
+
+	"github.com/alexandervi1/MCPrtx3080X1/internal/hotkey"
+)
+
+func TestLiveServer(t *testing.T) {
+	exe := os.Getenv("PX1_MCP_EXE")
+	if exe == "" {
+		exe = "./px1-mcp.exe"
+	}
+	exe, err := filepath.Abs(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(exe); err != nil {
+		t.Fatalf("server binary not found at %s (run go build -o px1-mcp.exe .): %v", exe, err)
+	}
+
+	configPath := os.Getenv("PX1_MCP_CONFIG")
+	if configPath == "" {
+		configPath, err = filepath.Abs("px1-mcp.config.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "px1-mcp-test", Version: "1.0.0"}, nil)
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), "PX1_MCP_CONFIG="+configPath)
+	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer session.Close()
+
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("tools/list: %v", err)
+	}
+	names := make([]string, 0, len(tools.Tools))
+	for _, tool := range tools.Tools {
+		names = append(names, tool.Name)
+		if tool.Name == "px1_apply_profile" {
+			schema, ok := tool.InputSchema.(map[string]any)
+			if !ok {
+				t.Fatalf("apply input schema = %T, want map", tool.InputSchema)
+			}
+			required, _ := schema["required"].([]any)
+			if len(required) != 1 || required[0] != "profile" {
+				t.Fatalf("apply required = %v, want [profile]", required)
+			}
+			properties, _ := schema["properties"].(map[string]any)
+			if _, ok := properties["confirm"]; !ok {
+				t.Fatalf("apply schema has no confirm property: %#v", schema)
+			}
+		}
+	}
+	t.Logf("tools: %v", names)
+	if len(tools.Tools) != 6 {
+		t.Fatalf("tools = %d, want 6: %v", len(tools.Tools), names)
+	}
+
+	var status struct {
+		Installed bool            `json:"installed"`
+		Running   bool            `json:"running"`
+		Elevated  bool            `json:"server_elevated"`
+		PX1Elev   *bool           `json:"px1_elevated"`
+		Profiles  []any           `json:"px1_profiles"`
+		Hotkeys   map[string]bool `json:"px1_hotkeys"`
+		Ready     []string        `json:"ready_profiles"`
+	}
+	status = decode[struct {
+		Installed bool            `json:"installed"`
+		Running   bool            `json:"running"`
+		Elevated  bool            `json:"server_elevated"`
+		PX1Elev   *bool           `json:"px1_elevated"`
+		Profiles  []any           `json:"px1_profiles"`
+		Hotkeys   map[string]bool `json:"px1_hotkeys"`
+		Ready     []string        `json:"ready_profiles"`
+	}](t, call(t, ctx, session, "px1_status", nil))
+	t.Logf("px1_status: installed=%v running=%v server_elevated=%v px1_elevated=%s profiles=%d ready=%v",
+		status.Installed, status.Running, status.Elevated, ptrBool(status.PX1Elev), len(status.Profiles), status.Ready)
+	if !status.Installed {
+		t.Skip("Precision X1 is not installed on this machine")
+	}
+
+	var gpu struct {
+		GPU struct {
+			Name  string `json:"name"`
+			Power struct {
+				LimitW *float64 `json:"limit_w"`
+			} `json:"power"`
+		} `json:"gpu"`
+	}
+	gpu = decode[struct {
+		GPU struct {
+			Name  string `json:"name"`
+			Power struct {
+				LimitW *float64 `json:"limit_w"`
+			} `json:"power"`
+		} `json:"gpu"`
+	}](t, call(t, ctx, session, "gpu_status", nil))
+	if gpu.GPU.Power.LimitW == nil {
+		t.Fatalf("gpu_status returned no power limit: %#v", gpu)
+	}
+	t.Logf("gpu: %s limit=%.1fW", gpu.GPU.Name, *gpu.GPU.Power.LimitW)
+
+	profiles := decode[struct {
+		Found    bool              `json:"found"`
+		Profiles []json.RawMessage `json:"profiles"`
+		MCPKeys  map[string]string `json:"mcp_hotkeys"`
+		PX1Keys  map[string]bool   `json:"px1_hotkeys"`
+		Ready    []string          `json:"ready_profiles"`
+		Missing  []string          `json:"missing_hotkeys"`
+	}](t, call(t, ctx, session, "px1_profiles", nil))
+	if !profiles.Found {
+		t.Fatalf("px1_profiles did not find user.config")
+	}
+	if len(profiles.MCPKeys) != 10 || len(profiles.PX1Keys) != 10 {
+		t.Fatalf("hotkey maps: mcp=%d px1=%d, want 10/10", len(profiles.MCPKeys), len(profiles.PX1Keys))
+	}
+	t.Logf("profiles=%d ready=%v missing=%v", len(profiles.Profiles), profiles.Ready, profiles.Missing)
+
+	hotkeys := decode[struct {
+		Ready  *bool           `json:"hotkeys_ready"`
+		PX1    map[string]bool `json:"px1_hotkeys"`
+		Config string          `json:"config_path"`
+	}](t, call(t, ctx, session, "px1_hotkeys", nil))
+	if hotkeys.Config != configPath {
+		t.Fatalf("config_path = %q, want %q", hotkeys.Config, configPath)
+	}
+	t.Logf("hotkeys_ready=%s assigned=%v", ptrBool(hotkeys.Ready), hotkeys.PX1)
+
+	dryRun := decode[struct {
+		DryRun    bool           `json:"dry_run"`
+		Ready     bool           `json:"ready"`
+		Profile   int            `json:"profile"`
+		Hotkey    string         `json:"hotkey"`
+		Preflight map[string]any `json:"preflight"`
+		Warning   string         `json:"warning"`
+	}](t, call(t, ctx, session, "px1_apply_profile", map[string]any{"profile": 1, "confirm": false}))
+	if !dryRun.DryRun || dryRun.Profile != 1 || dryRun.Hotkey != "ctrl+alt+1" {
+		t.Fatalf("unexpected dry-run: %#v", dryRun)
+	}
+	t.Logf("dry-run: ready=%v assigned=%v warning=%q", dryRun.Ready, dryRun.Preflight["px1_hotkey_assigned"], dryRun.Warning)
+
+	badProfile := call(t, ctx, session, "px1_apply_profile", map[string]any{"profile": 12})
+	if !badProfile.IsError {
+		t.Fatalf("profile 12 should be rejected, got %s", textOf(badProfile))
+	}
+
+	confirmed := call(t, ctx, session, "px1_apply_profile", map[string]any{"profile": 1, "confirm": true})
+	if !confirmed.IsError {
+		t.Fatalf("confirm without an assigned hotkey should be rejected, got %s", textOf(confirmed))
+	}
+	t.Logf("confirm guard: %s", textOf(confirmed))
+}
+
+func TestSendInputReachesHotkey(t *testing.T) {
+	const (
+		modAlt     = 0x0001
+		modControl = 0x0002
+		vkF12      = 0x7B
+		wmHotkey   = 0x0312
+	)
+
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	registerHotKey := user32.NewProc("RegisterHotKey")
+	unregisterHotKey := user32.NewProc("UnregisterHotKey")
+	getMessage := user32.NewProc("GetMessageW")
+
+	type msg struct {
+		Hwnd    uintptr
+		Message uint32
+		_       uint32
+		WParam  uintptr
+		LParam  uintptr
+		Time    uint32
+		X       int32
+		Y       int32
+	}
+
+	ready := make(chan error, 1)
+	received := make(chan struct{}, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+
+		ok, _, callErr := registerHotKey.Call(0, 1, modControl|modAlt, vkF12)
+		if ok == 0 {
+			ready <- fmt.Errorf("RegisterHotKey: %v", callErr)
+			return
+		}
+		defer unregisterHotKey.Call(0, 1)
+		ready <- nil
+
+		var message msg
+		for {
+			result, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0)
+			if int32(result) == -1 {
+				return
+			}
+			if message.Message == wmHotkey {
+				received <- struct{}{}
+				return
+			}
+		}
+	}()
+
+	if err := <-ready; err != nil {
+		t.Skipf("global hotkey listener unavailable: %v", err)
+	}
+	combo, err := hotkey.Parse("ctrl+alt+F12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hotkey.Send(combo); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+
+	select {
+	case <-received:
+	case <-time.After(3 * time.Second):
+		t.Fatal("SendInput did not trigger the registered hotkey")
+	}
+}
+
+func call(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
+	t.Helper()
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return result
+}
+
+func decode[T any](t *testing.T, result *mcp.CallToolResult) T {
+	t.Helper()
+	if result.IsError {
+		t.Fatalf("tool error: %s", textOf(result))
+	}
+	var value T
+	if err := json.Unmarshal([]byte(textOf(result)), &value); err != nil {
+		t.Fatalf("decode: %v\n%s", err, textOf(result))
+	}
+	return value
+}
+
+func ptrBool(value *bool) string {
+	if value == nil {
+		return "null"
+	}
+	return fmt.Sprintf("%v", *value)
+}
+
+func textOf(result *mcp.CallToolResult) string {
+	var builder strings.Builder
+	for _, content := range result.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			builder.WriteString(text.Text)
+		}
+	}
+	return builder.String()
+}

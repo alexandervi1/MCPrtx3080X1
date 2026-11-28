@@ -1,220 +1,176 @@
-# Arquitectura y decisiones
+# Arquitectura y decisiones (Go 1.0)
 
 ## 1. Problema
 
-EVGA Precision X1 es una aplicación WPF cerrada:
+EVGA Precision X1 es una aplicación WPF cerrada: sin API, CLI ni IPC documentado. Sus perfiles viven
+en su estado interno y se aplican desde la GUI o con **hotkeys globales** que el usuario asigna.
 
-- No publica API, CLI, named pipes ni socket local documentado.
-- Sus perfiles (power target, offsets, curva V/F, ventilador) viven en su propio estado.
-- Los perfiles se pueden aplicar desde la GUI o mediante **hotkeys globales** que el usuario asigna
-  dentro de la aplicación.
+Automatizar la GUI es frágil (layout, DPI, idioma, versión) y puede mover un slider de voltaje sin
+confirmación. El contrato de este servidor es más estrecho y verificable: **cambiar entre estados que
+el usuario ya definió**, no inventar estados nuevos.
 
-Un agente MCP necesita una superficie estable y verificable. Automatizar la GUI (UI Automation,
-clic en sliders, arrastre de puntos de curva) es frágil: cambios de layout, DPI, idioma o versión
-rompen el flujo y pueden aplicar valores peligrosos sin que el agente lo sepa.
-
-## 2. Alcance elegido
+## 2. Alcance
 
 | Capacidad | Decisión |
 |---|---|
-| Leer telemetría NVIDIA | Sí, `nvidia-smi` con campos fijos. |
-| Leer estado real de Precision X1 | Sí, proceso + `user.config`. |
-| Aplicar un perfil guardado | Sí, hotkey global previamente asignado por el usuario. |
-| Crear/editar curva V/F, voltaje o power limit | No. Solo la GUI de Precision X1. |
-| Escribir `user.config` o el registro | No. PX1 es el único dueño de su estado. |
-| Controlar sliders por UI Automation | No. Frágil y peligroso. |
-
-El contrato es: **el agente puede cambiar entre estados que el usuario ya definió**, no inventar
-estados nuevos.
+| Telemetría NVIDIA | `nvidia-smi`, campos fijos. |
+| Estado de PX1 | Proceso + `user.config` (lectura). |
+| Aplicar perfil guardado | Hotkey asignado por el usuario, vía `SendInput`. |
+| Crear/editar curva o voltaje | No. Solo la GUI. |
+| Escribir `user.config`/registro | No. |
+| UI Automation | No. |
 
 ## 3. Componentes
 
 ```mermaid
 flowchart LR
-  A[Agente MCP] -- stdio JSON-RPC --> B[server.js]
-  B -- execFile --> C[nvidia-smi]
-  B -- PowerShell fijo --> D[Get-Process / Get-Item]
-  B -- lectura XML --> E[user.config de PX1]
-  B -- keybd_event --> F[Precision X1]
+  A[Agente MCP] -- stdio JSON-RPC --> B[px1-mcp.exe]
+  B -- exec.Command --> C[nvidia-smi]
+  B -- Toolhelp32 + token --> D[Precision X1 process]
+  B -- encoding/xml --> E[user.config]
+  B -- SendInput --> F[Precision X1]
   F -- aplica perfil --> G[GPU]
   C -- telemetría --> G
 ```
 
-| Pieza | Responsabilidad |
+| Paquete | Responsabilidad |
 |---|---|
-| `McpServer` + `StdioServerTransport` | Protocolo MCP, registro de tools, serialización. |
-| `queryGpu` | Invoca `nvidia-smi` y normaliza CSV a JSON. |
-| `readPx1Settings` | Localiza y parsea `user.config` con PowerShell `[xml]`. |
-| `px1Status` | Proceso, elevación, perfiles y hotkeys reales. |
-| `parseHotkey` / `sendHotkey` | Validación y envío de la combinación. |
-| `compactGpu` | Snapshot mínimo para verificar el efecto. |
+| `internal/server` | Tools MCP, preflight, verificación, JSON. |
+| `internal/gpu` | `nvidia-smi`, CSV, normalización, snapshots. |
+| `internal/px1` | `user.config`, proceso, integridad, versión, ventana. |
+| `internal/hotkey` | Parseo y `SendInput`. |
+| `internal/config` | JSON con defaults y merge. |
 
-No hay estado persistente en el servidor. Cada llamada lee el mundo real.
+No hay estado persistente: cada llamada lee el mundo real.
 
-## 4. Secuencia de `px1_apply_profile`
+## 4. `px1_apply_profile`
 
 ```mermaid
 sequenceDiagram
   participant A as Agente
   participant S as px1-mcp
-  participant P as Power/shell
   participant X as Precision X1
   participant G as nvidia-smi
-  A->>S: px1_apply_profile(profile=1, confirm=true)
-  S->>P: Get-Process + user.config
-  P-->>S: running=true, hotkey asignado=false
-  alt hotkey no asignado
-    S-->>A: isError "bind ctrl+alt+1 ..."
+  A->>S: apply(profile=1, confirm=true)
+  S->>S: proceso + user.config
+  alt sin hotkey en PX1
+    S-->>A: isError "bind ctrl+alt+1"
   else hotkey asignado
     S->>G: power.limit antes
-    S->>X: keybd_event(Ctrl, Alt, 1)
-    S->>G: power.limit a los 500 ms
-    alt sin cambio
-      S->>G: reintento a los 1300 ms
+    S->>X: SendInput(Ctrl, Alt, 1)
+    S->>G: power.limit a 500 ms
+    opt sin cambio
+      S->>G: reintento a 1300 ms
     end
-    S-->>A: applied true/null + gpu_before/gpu_after
+    S-->>A: applied true/null + before/after
   end
 ```
 
-El dry-run (`confirm` ausente o `false`) hace el mismo preflight pero no envía teclas.
+El dry-run ejecuta el preflight y no llama a `SendInput`.
 
-## 5. Estado de Precision X1
+## 5. Lectura de Precision X1
 
-### Localización
+### Ruta
 
-PX1 es una aplicación ClickOnce. Su configuración de usuario está en:
+PX1 es ClickOnce:
 
 ```
 %LOCALAPPDATA%\EVGA_Co.,_Ltd\PrecisionX_x64.exe_Url_<hash>\<versión>\user.config
 ```
 
-`findPx1UserConfig()` recorre los directorios `PrecisionX_x64.exe_Url_*`, busca `user.config` y elige
-el de `mtime` más reciente. Se puede forzar con `precisionX1.userConfigPath`.
+`FindUserConfig` recorre los directorios `PrecisionX_x64.exe_Url_*`, elige el `user.config` con
+`mtime` más reciente y permite forzar la ruta con `precisionX1.userConfigPath`.
 
-### Contenido relevante
+### Esquema relevante
 
-- `Profile_Hotkey0` … `Profile_Hotkey9`: XML serializado. **Vacío = sin hotkey**.
+- `Profile_Hotkey0`…`Profile_Hotkey9`: XML serializado; vacío = sin hotkey.
 - `VgaProfiles > Items > GpuProfiles*`:
   - `index` del slot (`4294967295` = `-1`, ajustes por defecto).
   - `Items > GpuProfile`: `PowerTarget`, `GpuTempTarget`, `GpuVoltageControlPercent`,
     `GpuClockOffset`, `MemoryClockOffset`, `GpuFan0SpeedAuto`, `GpuFan0Speed`.
 
-El parseo se hace con PowerShell `[xml]` en lugar de regex: el archivo tiene 2 500+ líneas y anidación
-variable. Los números se convierten con `InvariantCulture` porque el XML usa punto decimal aunque
-Windows esté en configuración regional española.
+Se parsea con `encoding/xml` y structs anidados (`VgaProfiles>Items>GpuProfiles`), sin regex. Los
+números se convierten con `strconv.ParseFloat`, independiente de la configuración regional.
 
-`[xml]` no modifica el archivo: es lectura pura.
+## 6. Proceso, versión e integridad (Win32 nativo)
 
-## 6. Inyección del hotkey
+- **Proceso**: `CreateToolhelp32Snapshot` + `Process32First/Next`, comparando `PrecisionX_x64.exe`.
+- **Ruta**: `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageNameW`.
+- **Ventana**: `EnumWindows` + `GetWindowThreadProcessId`, prefiriendo una ventana visible con título.
+- **Versión**: `version.dll` (`GetFileVersionInfoSizeW`, `GetFileVersionInfoW`, `VerQueryValueW`).
+- **Integridad**: `OpenProcessToken(TOKEN_QUERY)` + `GetTokenInformation(TokenIntegrityLevel)`.
+  `px1_elevated` es `true` solo si el RID de PX1 es mayor que el del servidor. Es la barrera que
+  importa para UIPI, no si la ruta es legible.
 
-```js
-parseHotkey("ctrl+alt+1")
-// { modifiers: [0x11, 0x12], vk: 0x31 }
-```
+Hallazgo del port: la versión Node infería "elevado" cuando `Process.Path` fallaba. Eso daba un
+falso positivo en algunos casos. La comparación de integridad es la medición correcta.
 
-Reglas:
+## 7. Inyección del hotkey
 
-- Al menos un modificador (`ctrl`, `alt`, `shift`).
-- Una única tecla: `0`–`9` (VK `0x30+n`) o `F1`–`F12` (VK `0x6F+n`).
-- Duplicados de modificador se eliminan.
-- Cualquier otra cosa lanza error antes de ejecutar PowerShell.
+`parseHotkey` valida:
 
-El envío usa `keybd_event` con el orden:
+- al menos un modificador (`ctrl`/`control`, `alt`, `shift`);
+- exactamente una tecla `0-9` (VK `0x30+n`) o `F1-F12` (VK `0x6F+n`);
+- sin duplicados de modificador.
 
-1. `Down` de cada modificador (20 ms entre ellos).
-2. `Down` de la tecla.
-3. 30 ms.
-4. `Up` de la tecla.
-5. `Up` de los modificadores en orden inverso.
-6. 30 ms de margen.
+`Send` construye un `INPUT[]` de 40 bytes por evento (layout Win64) y llama a `SendInput` **una vez**:
 
-Cada llamada compila un tipo C# pequeño con `Add-Type` en un proceso PowerShell nuevo, por lo que no
-hay colisión de ensamblados entre llamadas.
+1. modificadores abajo,
+2. tecla abajo,
+3. tecla arriba,
+4. modificadores arriba (orden inverso).
 
-## 7. Elevación, UIPI y hooks
-
-Hechos medidos en el equipo de referencia:
-
-- Precision X1 corre **elevado** (su `Path` no es legible desde un proceso medio).
-- El servidor MCP corre con la integridad del agente (medio).
-- El binario de PX1 importa `SetWindowsHookEx`, `WH_KEYBOARD_LL`, `CallNextHookEx` y
-  `UnhookWindowsHookEx`: instala un hook global de teclado de bajo nivel.
-
-Un hook `WH_KEYBOARD_LL` recibe la entrada inyectada globalmente, incluida la generada por un proceso
-de integridad menor; UIPI bloquea la entrega de mensajes a ventanas de mayor integridad, no la
-notificación al hook. Aun así, esto **no se asume**: `px1_apply_profile` compara el power limit antes
-y después. Si no hay cambio observable, devuelve `applied: null`.
-
-Si en el futuro una versión de PX1 deja de usar el hook y pasa a `RegisterHotKey` con filtros, el
-mismo mecanismo de verificación lo delatará.
+Una sola llamada evita carreras entre eventos. Si `SendInput` inserta menos eventos de los pedidos,
+se devuelve error con el conteo (UIPI u otro hook).
 
 ## 8. Verificación del efecto
 
-```js
-const before = await compactGpu();
-await sendHotkey(hotkey);
-await sleep(500);
-let after = await compactGpu();
-if (after.power_limit_w === before.power_limit_w) {
-  await sleep(800);
-  after = await compactGpu();
+```go
+before, _ := gpu.ReadSnapshot(ctx)
+_ = hotkey.Send(combo)
+time.Sleep(500 * time.Millisecond)
+after, _ := gpu.ReadSnapshot(ctx)
+if gpu.SameLimit(before.PowerLimitW, after.PowerLimitW) {
+    time.Sleep(800 * time.Millisecond)
+    after, _ = gpu.ReadSnapshot(ctx)
 }
 ```
 
-Por qué el power limit:
+Se compara `power.limit` porque es estable en reposo, cambia de forma inequívoca entre 70 % y 100 % y
+está disponible sin permisos especiales. Un perfil que solo toca la curva no cambia el límite: el
+resultado correcto es `applied: null`.
 
-- Es un valor estable en reposo (no como clocks o potencia instantánea).
-- Cambia de forma inequívoca entre un perfil de 70 % y uno de 100 %.
-- Está disponible en `nvidia-smi` sin permisos especiales.
+## 9. Decisiones
 
-Limitación: un perfil que solo cambia la curva V/F no altera `power.limit`; en ese caso el resultado
-correcto es "no observado", no un falso éxito.
+### ¿Por qué Go?
 
-## 9. Decisiones y alternativas
+| Criterio | Node 0.2 | Go 1.0 |
+|---|---|---|
+| Runtime | Node 20+ | `.exe` único |
+| XML | PowerShell `[xml]` | `encoding/xml` |
+| Proceso/integridad | PowerShell | Win32 directo |
+| Inyección | PowerShell + `keybd_event` | `SendInput` |
+| Latencia por tool | 300–600 ms de shell | microsegundos + `nvidia-smi` |
+| Distribución | `npm install` | copiar `.exe` |
 
-### ¿Por qué no UI Automation?
-
-- Depende de nombres de controles, DPI, idioma y layout.
-- Un clic mal calculado puede mover un slider de voltaje o power target a un valor no deseado.
-- No hay confirmación fiable de que el valor aplicado sea el esperado.
-
-El hotkey es una superficie pequeña y explícita que el usuario controla.
+La reescritura elimina dos dependencias de ejecución (Node y PowerShell) y permite medir integridad
+de forma fiable. El coste fue reimplementar y re-verificar; la suite y el test de integración cubren
+la paridad.
 
 ### ¿Por qué no escribir `user.config`?
 
-- PX1 mantiene el estado en memoria y reescribe el archivo al guardar/salir; una edición externa se
-  pierde o se ignora.
-- El esquema de `Profile_HotkeyN` no está documentado; escribirlo a ciegas puede corromper ajustes.
-- La GUI ya ofrece la asignación; una sola vez por slot.
+PX1 mantiene el estado en memoria y lo reescribe; una edición externa se pierde. El esquema de
+`Profile_HotkeyN` no está documentado. La GUI ya ofrece la asignación, una vez por slot.
 
-### ¿Por qué Node y no Go?
+### ¿Por qué no UI Automation?
 
-| Criterio | Node actual | Go |
-|---|---|---|
-| SDK MCP | Oficial, TypeScript | SDK oficial/terceros, maduro |
-| Runtime en el equipo | Ya instalado (agente MCP) | Binario único, sin runtime |
-| XML de PX1 | PowerShell `[xml]` | `encoding/xml` nativo |
-| Inyección Win32 | PowerShell + `keybd_event` | `syscall`/`x/sys/windows` directo |
-| Coste de cambio | 0 | Reescribir y re-verificar todo |
-| Distribución | `npm install` | Release `.exe` |
+Un clic mal calculado puede mover voltaje o power target. El hotkey es una superficie pequeña y
+explícita que el usuario controla.
 
-Una reescritura en Go tendría sentido si el objetivo fuera distribuir un `.exe` autónomo a usuarios
-sin Node, o eliminar el coste de PowerShell por llamada (≈300–600 ms). Hoy no compensa: duplicaría
-código ya verificado contra hardware real y no añadiría capacidad. Si se hace, debe ser una versión
-2 con paridad de tools y los mismos tests de integración.
+## 10. Límites
 
-### ¿Por qué PowerShell para el XML?
-
-- `user.config` es XML con anidación y entidades; regex es frágil.
-- Evita añadir una dependencia de parser al proyecto.
-- El coste (un proceso por llamada) es aceptable para tools de diagnóstico.
-- `[xml]` está disponible en cualquier Windows soportado.
-
-## 10. Límites conocidos
-
-- Solo Windows x64.
-- `nvidia-smi` debe estar en `PATH`.
+- Solo Windows x64; `nvidia-smi` en `PATH`.
+- El binario no está firmado.
 - La detección de hotkeys depende del perfil de Windows que ejecutó PX1.
-- Los hotkeys se leen como "asignado / no asignado"; el XML interno no se compara con el mapa del MCP.
-  Por eso la configuración debe usar exactamente las combinaciones asignadas en PX1.
-- No hay autenticación ni red: el transporte es stdio y el servidor no abre puertos.
+- `user.config` se lee como "asignado / no asignado"; no se compara el XML con el mapa del MCP.
+- Sin red ni autenticación: transporte stdio, sin puertos.

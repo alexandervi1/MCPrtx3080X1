@@ -3,6 +3,37 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 Versionado semántico.
 
+## [1.0.0] - 2026-11-28
+
+### Cambiado (reescritura completa)
+
+- Servidor reimplementado en **Go 1.26**; el runtime ya no necesita Node.js ni PowerShell.
+- Un único `px1-mcp.exe` (~9 MB con `-ldflags "-s -w"`).
+- Telemetría con `nvidia-smi` y parseo CSV nativo.
+- `user.config` de Precision X1 parseado con `encoding/xml` (perfiles y hotkeys reales).
+- Proceso, ruta, versión y ventana con APIs Win32 (Toolhelp32, `version.dll`, `EnumWindows`).
+- `px1_elevated` ahora compara el **nivel de integridad del token**, no la legibilidad de la ruta.
+- Inyección del hotkey con `SendInput` en una sola llamada atómica; error explícito si UIPI bloquea.
+- Se mantienen las 6 tools, el preflight y la verificación de `power.limit`.
+
+### Añadido
+
+- Suite unitaria (`go test ./...`) y de integración (`go test -tags integration -v .`).
+- `TestSendInputReachesHotkey`: registra `Ctrl+Alt+F12` y verifica la inyección real.
+- Métricas nativas de readiness por slot (`ready_profiles`, `missing_hotkeys`).
+
+### Eliminado
+
+- `server.js`, `test-client.mjs`, `package.json`, `package-lock.json` y `node_modules`.
+- Dependencia de PowerShell para XML, procesos, versión e inyección.
+
+### Verificado
+
+- `go vet ./...`, `go test ./...`.
+- `go test -tags integration -v .` contra RTX 3080 + Precision X1 1.3.7.0 en Windows 11.
+- Preflight con `confirm=true` sin hotkey: error, sin inyección.
+- `SendInput` dispara un hotkey global registrado por el propio test.
+
 ## [0.2.0] - 2026-11-28
 
 ### Añadido
